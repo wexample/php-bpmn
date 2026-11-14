@@ -18,6 +18,28 @@ class FlowContainer
     private array $flows = [];
 
     /**
+     * The flows by the node they lead to, and by the one they leave: a path
+     * finder or a validator asks for both at every node, which filtered all
+     * the flows each time. Built when first asked, dropped when a flow is
+     * added; a flow's ends are read-only, so nothing else can make it stale.
+     *
+     * @var array<string, list<SequenceFlow>>|null
+     */
+    private ?array $incoming = null;
+
+    /** @var array<string, list<SequenceFlow>>|null */
+    private ?array $outgoing = null;
+
+    /**
+     * The events among the nodes, dropped when a node is added. What an event
+     * is attached to can still change after it was added, so that is read at
+     * each call, off this shorter list.
+     *
+     * @var list<Event>|null
+     */
+    private ?array $events = null;
+
+    /**
      * @template T of AbstractFlowNode
      *
      * @param T $node
@@ -31,6 +53,7 @@ class FlowContainer
         }
 
         $this->nodes[$node->getId()] = $node;
+        $this->events = null;
 
         return $node;
     }
@@ -42,6 +65,8 @@ class FlowContainer
         }
 
         $this->flows[$flow->getId()] = $flow;
+        $this->incoming = null;
+        $this->outgoing = null;
 
         return $flow;
     }
@@ -94,7 +119,11 @@ class FlowContainer
      */
     public function getIncoming(string $nodeId): array
     {
-        return array_values(array_filter($this->flows, static fn (SequenceFlow $flow) => $flow->getTarget() === $nodeId));
+        if (null === $this->incoming) {
+            $this->indexFlows();
+        }
+
+        return $this->incoming[$nodeId] ?? [];
     }
 
     /**
@@ -102,7 +131,31 @@ class FlowContainer
      */
     public function getOutgoing(string $nodeId): array
     {
-        return array_values(array_filter($this->flows, static fn (SequenceFlow $flow) => $flow->getSource() === $nodeId));
+        if (null === $this->outgoing) {
+            $this->indexFlows();
+        }
+
+        return $this->outgoing[$nodeId] ?? [];
+    }
+
+    // In the order of declaration, as filtering the flows gave them.
+    private function indexFlows(): void
+    {
+        $this->incoming = [];
+        $this->outgoing = [];
+
+        foreach ($this->flows as $flow) {
+            $this->incoming[$flow->getTarget()][] = $flow;
+            $this->outgoing[$flow->getSource()][] = $flow;
+        }
+    }
+
+    /**
+     * @return list<Event>
+     */
+    private function getEvents(): array
+    {
+        return $this->events ??= array_values($this->getNodesOf(Event::class));
     }
 
     /**
@@ -113,7 +166,7 @@ class FlowContainer
     public function getBoundaryEvents(string $activityId): array
     {
         return array_values(array_filter(
-            $this->getNodesOf(Event::class),
+            $this->getEvents(),
             static fn (Event $event) => $event->getAttachedTo() === $activityId
         ));
     }
@@ -124,7 +177,7 @@ class FlowContainer
     public function getStartEvents(): array
     {
         return array_values(array_filter(
-            $this->getNodesOf(Event::class),
+            $this->getEvents(),
             static fn (Event $event) => $event->getPosition() === EventPosition::START
         ));
     }
