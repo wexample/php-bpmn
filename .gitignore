@@ -38,3 +38,4 @@ coverage*.lcov
 /vendor
 .phpunit.result.cache
 .phpunit.cache/
+/node_modules

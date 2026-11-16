@@ -1,6 +1,6 @@
 # php-bpmn
 
-Version: 2.0.2
+Version: 2.1.0
 
 BPMN 2.0 in plain PHP: a typed model of processes, read from and written to XML with their diagram, built in code, validated, and walked path by path
 
