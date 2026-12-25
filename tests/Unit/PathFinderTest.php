@@ -83,6 +83,78 @@ class PathFinderTest extends TestCase
         $this->assertSame(['start', 'split', 'slow', 'abort'], $path->getNodeIds());
     }
 
+    public function testAPathWaitingAtAJoinOnlyOneWayComesToIsNotComplete(): void
+    {
+        // A choice whose two ways meet in a parallel join: whichever is
+        // taken, the join waits for the other one, and no end is reached.
+        $definitions = ProcessBuilder::create('p')
+            ->startEvent('start')
+            ->exclusiveGateway('choice')
+            ->task('left', condition: 'a')
+            ->parallelGateway('join')
+            ->endEvent('done')
+            ->from('choice', default: true)
+            ->task('right')
+            ->connectTo('join')
+            ->build();
+
+        $paths = (new PathFinder())->find($definitions->getProcess('p'));
+
+        $this->assertSame([['start', 'choice', 'left'], ['start', 'choice', 'right']], array_map(static fn (Path $path) => $path->getNodeIds(), $paths));
+
+        foreach ($paths as $path) {
+            $this->assertFalse($path->isComplete(), $path->describe());
+        }
+
+        $this->assertSame([], (new PathFinder())->cover($definitions->getProcess('p')));
+    }
+
+    public function testCoveringPathsLeaveOutAWayWaitingAtAJoinAndKeepTheOthers(): void
+    {
+        // The same two ways, and a third one that ends.
+        $definitions = ProcessBuilder::create('p')
+            ->startEvent('start')
+            ->exclusiveGateway('choice')
+            ->task('left', condition: 'a')
+            ->parallelGateway('join')
+            ->endEvent('done')
+            ->from('choice', condition: 'b')
+            ->task('right')
+            ->connectTo('join')
+            ->from('choice', default: true)
+            ->endEvent('skipped')
+            ->build();
+
+        $covering = (new PathFinder())->cover($definitions->getProcess('p'));
+
+        $this->assertSame(['main: skipped'], array_map(static fn (Path $path) => $path->describe(), $covering));
+        $this->assertSame(['start', 'choice', 'skipped'], $covering[0]->getNodeIds());
+    }
+
+    public function testATerminateEndLeavesNothingWaitingAtAJoin(): void
+    {
+        // One branch reaches the join, the other one ends everything: the
+        // path is over, the join waits for nobody.
+        $definitions = ProcessBuilder::create('p')
+            ->startEvent('start')
+            ->parallelGateway('split')
+            ->task('slow')
+            ->parallelGateway('join')
+            ->endEvent('done')
+            ->from('split')
+            ->exclusiveGateway('check')
+            ->connectTo('join', condition: 'ok')
+            ->from('check', default: true)
+            ->endEvent('abort', definition: \Wexample\PhpBpmn\Class\Element\EventDefinition::terminate())
+            ->build();
+
+        $paths = (new PathFinder())->find($definitions->getProcess('p'));
+
+        $this->assertSame([['done'], ['abort']], array_map(static fn (Path $path) => $path->getEnds(), $paths));
+        $this->assertTrue($paths[0]->isComplete());
+        $this->assertTrue($paths[1]->isComplete());
+    }
+
     /**
      * @return iterable<string, array{string}>
      */

@@ -113,10 +113,6 @@ class PathFinder
 
             $new = [];
             foreach ($found as $path) {
-                if (! $path->isComplete()) {
-                    continue;
-                }
-
                 $flows = $this->flowsOf($path->getSteps(), $path->getChoices(), $joins);
                 $fresh = array_diff($flows, array_keys($taken));
 
@@ -124,9 +120,16 @@ class PathFinder
                     continue;
                 }
 
+                // A path that stops short — on a loop, at a join one way
+                // only comes to — is none of the covering ones, yet its
+                // flows are tried: the next walk looks another way, where
+                // the paths that do end are.
                 $taken += array_fill_keys($flows, true);
                 $new[] = $path;
-                $covering[] = new Path($path->getSteps(), $path->getChoices(), true, $this->label($path, $fresh, $labels));
+
+                if ($path->isComplete()) {
+                    $covering[] = new Path($path->getSteps(), $path->getChoices(), true, $this->label($path, $fresh, $labels));
+                }
             }
 
             if (! $new) {
@@ -388,7 +391,9 @@ class PathFinder
 
             if ($node instanceof Event && $node->getPosition() === EventPosition::END) {
                 if ($node->is(EventDefinitionType::TERMINATE)) {
+                    // Those waiting at a join are stopped as well.
                     $tokens = [];
+                    $arrivals = [];
                 }
 
                 continue;
@@ -422,7 +427,9 @@ class PathFinder
             }
         }
 
-        $paths[] = new Path($steps, $choices, true);
+        // No token left to move: complete, unless one still waits at a join
+        // for a way in that never came — a path that reaches no end.
+        $paths[] = new Path($steps, $choices, ! array_filter($arrivals));
     }
 
     /**
