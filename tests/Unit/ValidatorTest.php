@@ -78,6 +78,38 @@ XML);
         $this->assertFalse($report->isValid());
     }
 
+    public function testABoundaryEventAttachedToItselfIsReportedAndInNoLane(): void
+    {
+        $definitions = (new BpmnXmlReader())->read(<<<'XML'
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="d">
+  <bpmn:process id="p">
+    <bpmn:laneSet><bpmn:lane id="l"><bpmn:flowNodeRef>start</bpmn:flowNodeRef><bpmn:flowNodeRef>work</bpmn:flowNodeRef><bpmn:flowNodeRef>end</bpmn:flowNodeRef></bpmn:lane></bpmn:laneSet>
+    <bpmn:startEvent id="start"/>
+    <bpmn:task id="work"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:boundaryEvent id="late" attachedToRef="work"><bpmn:timerEventDefinition><bpmn:timeDuration>P1D</bpmn:timeDuration></bpmn:timerEventDefinition></bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="alone" attachedToRef="alone"><bpmn:timerEventDefinition><bpmn:timeDuration>P1D</bpmn:timeDuration></bpmn:timerEventDefinition></bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="one" attachedToRef="other"><bpmn:timerEventDefinition><bpmn:timeDuration>P1D</bpmn:timeDuration></bpmn:timerEventDefinition></bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="other" attachedToRef="one"><bpmn:timerEventDefinition><bpmn:timeDuration>P1D</bpmn:timeDuration></bpmn:timerEventDefinition></bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="work"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="work" targetRef="end"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="late" targetRef="end"/>
+  </bpmn:process>
+</bpmn:definitions>
+XML);
+
+        $report = (new BpmnValidator())->validate($definitions);
+
+        foreach (['alone', 'one', 'other'] as $id) {
+            $this->assertTrue($report->has('boundary_without_activity', $id), $id);
+            $this->assertTrue($report->has('node_without_lane', $id), $id);
+        }
+
+        // On an activity, it is in the lane of that activity, as ever.
+        $this->assertFalse($report->has('node_without_lane', 'late'));
+        $this->assertSame('l', $definitions->getProcess('p')->getLaneOf('late')?->getId());
+    }
+
     public function testAnEventBasedGatewayLeadsToEventsWaitedFor(): void
     {
         $definitions = ProcessBuilder::create('p')

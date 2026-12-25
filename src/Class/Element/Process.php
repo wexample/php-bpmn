@@ -118,7 +118,13 @@ class Process extends AbstractElement
             $node = $this->flow->getNode($nodeId);
 
             if ($node instanceof Event && $node->getAttachedTo() !== null) {
-                return $this->getLaneOf($node->getAttachedTo());
+                $activity = $this->flow->getNode($node->getAttachedTo());
+
+                // Its activity, and no further: attached to itself, or to
+                // another boundary event, it would be followed without end.
+                if (! ($activity instanceof Event && $activity->getAttachedTo() !== null)) {
+                    return $this->getLaneOf($node->getAttachedTo());
+                }
             }
         }
 
